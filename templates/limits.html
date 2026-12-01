@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description"
+        content="DraftDiff methodology, calibration benchmark metrics, privacy retention policy, and known limitations.">
+    <title>DraftDiff — Methodology, Calibration &amp; Limits</title>
+    <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230c4a6e'/><text x='16' y='22' font-size='18' text-anchor='middle' fill='%23f5f2eb' font-family='Georgia,serif' font-weight='bold'>D</text></svg>">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+    <header class="topbar">
+        <div class="shell topbar-inner">
+            <a class="brand" href="{{ url_for('draftdiff.home') }}">
+                <svg class="brand-mark" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <rect x="3" y="3" width="11" height="15" rx="2" stroke="currentColor" stroke-width="1.75" />
+                    <path d="M10 6h9a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z" fill="#f5f2eb"
+                        stroke="currentColor" stroke-width="1.75" />
+                    <path d="M11.5 11h6M11.5 14.5h4.5" stroke="currentColor" stroke-width="1.75"
+                        stroke-linecap="round" />
+                </svg>
+                <span class="brand-name">DraftDiff</span>
+                <span class="brand-sub">Document Comparison Workbench</span>
+            </a>
+            <nav class="topnav" aria-label="Primary navigation">
+                <a href="{{ url_for('draftdiff.home') }}">Back to Workbench</a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="shell limits-main">
+        <div class="hero">
+            <h1>Methodology, calibration &amp; known limits</h1>
+            <p class="hero-lead">
+                Text overlap is not proof of unauthorized copying. DraftDiff measures directional text containment and aligned semantic similarity; human review is always required to interpret context, citations, and templates.
+            </p>
+        </div>
+
+        <div class="limits-grid">
+            <div class="limits-card">
+                <h2>Privacy &amp; In-Memory Retention</h2>
+                <ul>
+                    <li><strong>Server processing:</strong> Uploaded files and pasted drafts are parsed and compared on the application server via Flask, PyMuPDF, Scikit-learn, and SentenceTransformers.</li>
+                    <li><strong>Upload streaming:</strong> Flask uses an in-memory <code>BytesIO</code> request stream capped at {{ max_upload_mb }} MB and {{ max_words }} words per document (no application-level temp-file spooling; reverse proxies should disable request body buffering if deployed publicly).</li>
+                    <li><strong>Fixed TTL &amp; deletion:</strong> Results reside strictly in memory for a fixed {{ ttl_minutes }}-minute TTL (monotonic clock, never extended on read), swept automatically, bound to your session cookie, and removable anytime via <strong>Delete Session Data</strong> (returning HTTP <code>410 Gone</code> afterward).</li>
+                    <li><strong>No document logging:</strong> Request bodies, raw text, and excerpts are omitted from application logs and error tracebacks.</li>
+                </ul>
+            </div>
+
+            <div class="limits-card">
+                <h2>How Signals &amp; Preprocessing Work</h2>
+                <ul>
+                    <li><strong>PDF normalization:</strong> PyMuPDF repairs soft line-break hyphens, ligatures, and bullet symbols while flagging empty/scanned pages, private-use glyphs, or broken word spacing.</li>
+                    <li><strong>Entity &amp; header preprocessing:</strong> Emails, URLs, phone numbers, dates, standalone numbers, and detected section headings are masked or excluded before matching.</li>
+                    <li><strong>Exact &amp; near-exact spans:</strong> Deterministic k-shingling + Winnowing seeds local alignment to recover contiguous copied spans (minimum sentence/unit length filter: ≥ 8 tokens in Essay mode).</li>
+                    <li><strong>Aligned semantics:</strong> Coherent sentence/chunk units are embedded with <code>all-MiniLM-L6-v2</code> and matched 1-to-1 via bipartite assignment above a calibrated cosine threshold—replacing naive whole-document pooling.</li>
+                </ul>
+            </div>
+
+            <div class="limits-card">
+                <h2>Known Blind Spots &amp; Limitations</h2>
+                <ul>
+                    <li><strong>Scanned PDFs:</strong> Image-only PDFs without an embedded text layer cannot be extracted without external OCR and trigger an extraction warning.</li>
+                    <li><strong>Quotes, citations &amp; shared prompts:</strong> Properly cited quotations, bibliography boilerplate, and common legal/technical phrasing raise raw overlap unless excluded via Ignore Rules.</li>
+                    <li><strong>Cross-lingual &amp; heavy structural rewrites:</strong> Translated text or completely restructured arguments across different vocabularies may fall below alignment thresholds.</li>
+                    <li><strong>Benchmark scope:</strong> Calibration metrics apply only to our deterministic synthetic/public-domain benchmark and do not guarantee accuracy across arbitrary external corpora.</li>
+                </ul>
+            </div>
+
+            <div class="limits-card">
+                <h2>Calibration Snapshot (v{{ calibration.get('version', '1.0.0') }})</h2>
+                {% if metrics and metrics.get('test') %}
+                <p class="cal-meta">
+                    Dataset v{{ metrics.get('dataset_version') }} · Hash <code>{{ metrics.get('dataset_hash', '')[:12] }}…</code> · Group-split held-out test set ({{ metrics['test'].get('count', 0) }} pairs)
+                </p>
+                <table class="cal-table">
+                    <thead>
+                        <tr>
+                            <th>Metric</th>
+                            <th>Held-out Test Value</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>ROC-AUC</td><td>{{ metrics['test'].get('roc_auc') }}</td></tr>
+                        <tr><td>Positive Precision / Recall</td><td>{{ metrics['test'].get('positive_precision') }} / {{ metrics['test'].get('positive_recall') }}</td></tr>
+                        <tr><td>Negative Precision / Recall</td><td>{{ metrics['test'].get('negative_precision') }} / {{ metrics['test'].get('negative_recall') }}</td></tr>
+                        <tr><td>Mean Positive vs Negative Score Gap</td><td>{{ metrics['test'].get('score_gap') }} pts ({{ metrics['test'].get('mean_positive_score') }} vs {{ metrics['test'].get('mean_negative_score') }})</td></tr>
+                        <tr><td>Band Thresholds (Low / Moderate max)</td><td>≤ {{ calibration['band_thresholds']['low_max'] }} / ≤ {{ calibration['band_thresholds']['moderate_max'] }}</td></tr>
+                    </tbody>
+                </table>
+                {% else %}
+                <p>Calibration metrics artifact has not been generated yet.</p>
+                {% endif %}
+            </div>
+        </div>
+    </main>
+
+    <footer class="site-footer">
+        <div class="shell footer-inner">
+            <p class="footer-privacy">DraftDiff — Document Comparison Workbench. Automated similarity bands require human review.</p>
+            <div class="footer-links">
+                <a href="{{ url_for('draftdiff.home') }}">Workbench</a>
+            </div>
+        </div>
+    </footer>
+</body>
+
+</html>

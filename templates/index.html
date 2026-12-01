@@ -2,167 +2,194 @@
 <html lang="en">
 
 <head>
-
     <meta charset="UTF-8">
-
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>PlagDetect</title>
-
-    <link rel="stylesheet"
-        href="{{ url_for('static', filename='style.css') }}">
-
+    <meta name="description"
+        content="DraftDiff — Document Comparison Workbench for inspecting lexical overlap, aligned semantic passages, and directional containment.">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>DraftDiff — Document Comparison Workbench</title>
+    <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230c4a6e'/><text x='16' y='22' font-size='18' text-anchor='middle' fill='%23f5f2eb' font-family='Georgia,serif' font-weight='bold'>D</text></svg>">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 
 <body>
+    <header class="topbar">
+        <div class="shell topbar-inner">
+            <a class="brand" href="{{ url_for('draftdiff.home') }}">
+                <svg class="brand-mark" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <rect x="3" y="3" width="11" height="15" rx="2" stroke="currentColor" stroke-width="1.75" />
+                    <path d="M10 6h9a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z" fill="#f5f2eb"
+                        stroke="currentColor" stroke-width="1.75" />
+                    <path d="M11.5 11h6M11.5 14.5h4.5" stroke="currentColor" stroke-width="1.75"
+                        stroke-linecap="round" />
+                </svg>
+                <span class="brand-name">DraftDiff</span>
+                <span class="brand-sub">Document Comparison Workbench</span>
+            </a>
+            <nav class="topnav" aria-label="Primary navigation">
+                <a href="#workbench">Workbench</a>
+                <a href="#resultsSection">Summary</a>
+                <a href="{{ url_for('draftdiff.limits') }}">Methodology &amp; Limits</a>
+            </nav>
+        </div>
+    </header>
 
-    <div class="container">
-
-        <!-- Header -->
-        <div class="header">
-
-            <h1>PlagDetect</h1>
-
-            <p class="tagline">
-                Ensuring Originality, Detecting Similarity
+    <main id="top" class="shell">
+        <div class="hero">
+            <h1>Compare documents for exact &amp; semantic overlap</h1>
+            <p class="hero-lead">
+                Inspect directional containment, aligned passages, and word-level diffs across <code>.txt</code>,
+                <code>.pdf</code>, and <code>.docx</code> drafts. Processed on the server, held in memory for 30
+                minutes, not buffered to app disk, and deletable anytime.
             </p>
-
         </div>
 
-
-        <!-- Upload Section -->
-        <div class="upload-section">
-
-            <!-- File 1 -->
-            <div class="file-box">
-
-                <label>Upload File 1</label>
-
-                <input type="file" id="file1" hidden>
-
-                <button class="upload-btn"
-                    onclick="document.getElementById('file1').click()">
-
-                    Choose File
-
-                </button>
-
-                <span id="file1-name"
-                    class="file-name">
-
-                    No file chosen
-
-                </span>
-
-            </div>
-
-
-            <!-- File 2 -->
-            <div class="file-box">
-
-                <label>Upload File 2</label>
-
-                <input type="file" id="file2" hidden>
-
-                <button class="upload-btn"
-                    onclick="document.getElementById('file2').click()">
-
-                    Choose File
-
-                </button>
-
-                <span id="file2-name"
-                    class="file-name">
-
-                    No file chosen
-
-                </span>
-
-            </div>
-
-        </div>
-
-
-        <!-- Check Button -->
-        <div class="check-section">
-
-            <button class="check-btn"
-                onclick="checkPlagiarism()">
-
-                Check Plagiarism
-
-            </button>
-
-        </div>
-
-
-        <!-- Result Section -->
-        <div id="result"
-            class="result-box">
-
-            <h3>
-                Upload files to begin analysis
-            </h3>
-
-        </div>
-
-
-        <!-- Preview Section -->
-        <div class="preview-container">
-
-            <!-- File 1 Preview -->
-            <div class="preview-box">
-
-                <h3 id="name1">
-                    File 1 Preview
-                </h3>
-
-                <div class="preview-content">
-
-                    <pre id="preview1"></pre>
-
+        <div id="workbench" class="workbench" role="region" aria-label="Document comparison workbench">
+            <div class="controls-bar">
+                <div class="controls-left">
+                    <div class="profile-group">
+                        <label for="profileSelect">Document profile</label>
+                        <select id="profileSelect" class="profile-select">
+                            <option value="essay" selected>Essay / Prose (k=5, ≥8 tokens)</option>
+                            <option value="resume">Resume / CV (k=4, ≥6 tokens)</option>
+                            <option value="code">Source Code (strip comments/literals)</option>
+                        </select>
+                    </div>
+                    <button type="button" id="loadSampleBtn" class="ghost-btn">Load Sample Pair</button>
+                    <button type="button" id="swapBtn" class="ghost-btn">Swap Sides</button>
+                    <button type="button" id="resetBtn" class="ghost-btn">Reset</button>
                 </div>
 
-            </div>
+                <div class="controls-right">
+                    <details class="rules-popover" id="rulesDetails">
+                        <summary class="ghost-btn rules-summary">Ignore rules</summary>
+                        <div class="rules-panel">
+                            <label class="rule-check"><input type="checkbox" id="ruleHeaders" checked> Ignore section headers</label>
+                            <label class="rule-check"><input type="checkbox" id="ruleEntities" checked> Mask emails, phones, URLs, dates &amp; numbers</label>
+                            <label class="rule-check"><input type="checkbox" id="ruleQuotes"> Ignore quoted passages</label>
+                            <label class="rule-check"><input type="checkbox" id="ruleReferences"> Ignore references / bibliography</label>
+                            <label class="rule-check"><input type="checkbox" id="ruleQuestions"> Ignore question / prompt lines</label>
+                            <div class="template-field">
+                                <label for="templateText">Template / prompt boilerplate to exclude (optional)</label>
+                                <textarea id="templateText" rows="3" placeholder="Paste assignment prompt or shared template text to ignore..."></textarea>
+                            </div>
+                        </div>
+                    </details>
 
-
-            <!-- File 2 Preview -->
-            <div class="preview-box">
-
-                <h3 id="name2">
-                    File 2 Preview
-                </h3>
-
-                <div class="preview-content">
-
-                    <pre id="preview2"></pre>
-
+                    <button type="button" id="compareBtn" class="primary-btn" disabled>Compare Documents</button>
+                    <button type="button" id="cancelBtn" class="ghost-btn" hidden>Cancel</button>
                 </div>
-
             </div>
 
+            <div id="validationBanner" class="inline-alert" role="status" hidden></div>
+
+            <div id="progressBarWrap" class="progress-banner" aria-live="polite" hidden>
+                <div class="progress-spinner" aria-hidden="true"></div>
+                <span id="progressStatus">Extracting document text…</span>
+            </div>
+
+            <div id="reviewToolbar" class="review-toolbar" hidden>
+                <div class="nav-group">
+                    <button type="button" id="prevMatchBtn" class="ghost-btn" disabled>↑ Prev Match</button>
+                    <button type="button" id="nextMatchBtn" class="ghost-btn" disabled>↓ Next Match</button>
+                    <span id="matchCounter" class="match-counter">0 matches</span>
+                </div>
+                <div class="view-toggles">
+                    <label class="toggle-chip"><input type="checkbox" id="syncScrollToggle" checked> Sync scroll</label>
+                    <label class="toggle-chip"><input type="checkbox" id="onlyMatchesToggle"> Only matches</label>
+                    <label class="toggle-chip"><input type="checkbox" id="showKeywordsToggle"> Show keywords</label>
+                </div>
+            </div>
+
+            <div class="dual-panes">
+                <article class="doc-pane" data-side="1">
+                    <header class="pane-header">
+                        <div class="pane-title-wrap">
+                            <h2 id="paneTitle1" class="pane-title">Document A (Source)</h2>
+                            <span id="paneMeta1" class="pane-meta">0 words · Drop file or paste text</span>
+                        </div>
+                        <div class="pane-actions">
+                            <input type="file" id="file1" accept=".txt,.pdf,.docx" hidden>
+                            <button type="button" id="browseBtn1" class="ghost-btn btn-sm">Upload file</button>
+                            <button type="button" id="editBtn1" class="ghost-btn btn-sm" hidden>Edit input</button>
+                        </div>
+                    </header>
+
+                    <div id="warningBanner1" class="quality-warning" hidden></div>
+
+                    <div id="inputWrap1" class="pane-input-area dropzone" data-side="1">
+                        <div id="fileCard1" class="file-chip-card" hidden>
+                            <div>
+                                <strong id="fileChipName1">document.pdf</strong>
+                                <span id="fileChipSize1" class="file-chip-size"></span>
+                            </div>
+                            <button type="button" id="clearFile1" class="ghost-btn btn-sm">Remove</button>
+                        </div>
+                        <label class="sr-only" for="text1">Document A text</label>
+                        <textarea id="text1" class="pane-textarea" placeholder="Paste Document A text here, or drag &amp; drop a .txt, .pdf, or .docx file onto this pane..."></textarea>
+                    </div>
+
+                    <div id="previewWrap1" class="pane-preview-area" hidden>
+                        <div id="previewContent1" class="preview-scroll"></div>
+                    </div>
+                </article>
+
+                <article class="doc-pane" data-side="2">
+                    <header class="pane-header">
+                        <div class="pane-title-wrap">
+                            <h2 id="paneTitle2" class="pane-title">Document B (Comparison)</h2>
+                            <span id="paneMeta2" class="pane-meta">0 words · Drop file or paste text</span>
+                        </div>
+                        <div class="pane-actions">
+                            <input type="file" id="file2" accept=".txt,.pdf,.docx" hidden>
+                            <button type="button" id="browseBtn2" class="ghost-btn btn-sm">Upload file</button>
+                            <button type="button" id="editBtn2" class="ghost-btn btn-sm" hidden>Edit input</button>
+                        </div>
+                    </header>
+
+                    <div id="warningBanner2" class="quality-warning" hidden></div>
+
+                    <div id="inputWrap2" class="pane-input-area dropzone" data-side="2">
+                        <div id="fileCard2" class="file-chip-card" hidden>
+                            <div>
+                                <strong id="fileChipName2">document.pdf</strong>
+                                <span id="fileChipSize2" class="file-chip-size"></span>
+                            </div>
+                            <button type="button" id="clearFile2" class="ghost-btn btn-sm">Remove</button>
+                        </div>
+                        <label class="sr-only" for="text2">Document B text</label>
+                        <textarea id="text2" class="pane-textarea" placeholder="Paste Document B text here, or drag &amp; drop a .txt, .pdf, or .docx file onto this pane..."></textarea>
+                    </div>
+
+                    <div id="previewWrap2" class="pane-preview-area" hidden>
+                        <div id="previewContent2" class="preview-scroll"></div>
+                    </div>
+                </article>
+            </div>
         </div>
 
-
-        <!-- Export Button -->
-        <div class="export-section">
-
-            <button id="exportBtn"
-                class="export-btn"
-                onclick="exportPDF()"
-                style="display:none;">
-
-                Export as PDF
-
-            </button>
-
+        <div id="resultsSection" class="results-section" aria-live="polite" role="region" aria-label="Comparison summary">
+            <div id="resultsBody" class="results-empty">
+                <h2>Comparison Summary</h2>
+                <p>Add two drafts above and select <strong>Compare Documents</strong> to inspect directional containment, overlap band, confidence, signal contributions, and matched passage diffs.</p>
+                <p class="disclaimer-line">Text overlap is not proof of unauthorized copying. Review the matched passages.</p>
+            </div>
         </div>
+    </main>
 
-    </div>
+    <footer class="site-footer">
+        <div class="shell footer-inner">
+            <p class="footer-privacy">
+                <strong>Privacy &amp; Retention:</strong> Documents are analyzed on the server using Flask, PyMuPDF, Scikit-learn, and SentenceTransformers. Payloads stay in memory for up to 30 minutes (fixed TTL) solely for PDF/JSON export and are purged automatically or immediately via <em>Delete Session Data</em>.
+            </p>
+            <div class="footer-links">
+                <a href="{{ url_for('draftdiff.limits') }}">Methodology, Calibration &amp; Limits</a>
+            </div>
+        </div>
+    </footer>
 
-    <!-- JS -->
-    <script src="{{ url_for('static', filename='script.js') }}"></script>
-
+    <script type="module" src="{{ url_for('static', filename='script.js') }}"></script>
 </body>
 
 </html>

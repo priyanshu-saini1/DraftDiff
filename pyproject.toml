@@ -1,0 +1,19 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.coverage.run]
+source = ["draftdiff"]
+omit = ["tests/*"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = [".unshite", "static"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["draftdiff", "tests", "eval"]

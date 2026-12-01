@@ -1,0 +1,91 @@
+{
+  "$schema": "https://aka.ms/codetour-schema",
+  "title": "DraftDiff — Document Comparison Architecture (New Joiner Tour)",
+  "description": "End-to-end walkthrough of DraftDiff's request lifecycle: in-memory upload handling, PyMuPDF extraction, entity/header preprocessing, winnowed shingling, bipartite semantic alignment, fixed-TTL privacy controls, offline calibration, and the synchronized preview workbench.",
+  "steps": [
+    {
+      "directory": "draftdiff",
+      "title": "1. Package Map & Architecture",
+      "description": "You are at the runtime root of DraftDiff (bootstrapped from app.py). draftdiff/ separates HTTP routing (routes.py), document parsing and matching (nlp/), and ephemeral state/export helpers (services/), while eval/ owns the offline calibration dataset and LogisticRegression training script. Follow this path top-to-bottom to see how two drafts flow from upload to calibrated comparison and auto-expiry."
+    },
+    {
+      "file": "draftdiff/__init__.py",
+      "selection": {
+        "start": {
+          "line": 22,
+          "character": 0
+        },
+        "end": {
+          "line": 33,
+          "character": 0
+        }
+      },
+      "title": "2. Zero-Spool In-Memory Request Stream",
+      "description": "InMemoryRequest overrides Werkzeug's default Request._get_file_stream inside create_app() (wired on line 53). By default Werkzeug spills uploads larger than 500 KB to temporary files on disk; returning io.BytesIO() keeps all uploads up to MAX_CONTENT_LENGTH in RAM instead. Gotcha: application-level spooling stays memory-only, so any reverse proxy in front of Waitress/Gunicorn must also disable request-body buffering if you deploy publicly."
+    },
+    {
+      "file": "draftdiff/config.py",
+      "line": 10,
+      "title": "3. Immutable Limits, TTL & Brand Contract",
+      "description": "AppConfig centralizes security caps (10 MB upload, 25,000 words, 1800s TTL, 64 max concurrent sessions) alongside api_version='2.0' and the non-negotiable disclaimer text. Calling AppConfig.from_env() lets operators override caps via DRAFTDIFF_* environment variables without changing code. Gotcha: always enforce TTL cleanup on a single shared store—running multiple WSGI worker processes without Redis would shard sessions across workers."
+    },
+    {
+      "file": "draftdiff/routes.py",
+      "line": 197,
+      "title": "4. Comparison Endpoint & Privacy Hygiene",
+      "description": "POST /check (and /api/check) handles both multipart file uploads (.txt, .pdf, .docx) and JSON pasted text via _resolve_document(), validates the selected document profile ('essay', 'resume', or 'code') and ignore rules, then runs analyze_documents(). Errors log only exception class names (line 252) so user drafts never leak into logs or tracebacks. Notice create_app()/routes attach both an HttpOnly session cookie (draftdiff_sid) and a readable draftdiff_csrf cookie before any report is saved."
+    },
+    {
+      "file": "draftdiff/nlp/extractor.py",
+      "line": 154,
+      "title": "5. PyMuPDF Extraction & Quality Heuristics",
+      "description": "_extract_pdf() reads PDF bytes strictly from memory using pymupdf with TEXT_DEHYPHENATE | TEXT_MEDIABOX_CLIP and sort=True, then passes pages through _clean_pdf_text() (lines 90-138). That pass normalizes NFKC unicode, repairs soft line-break hyphens and bullet characters, reflows wrapped lines, and flags empty/scanned pages, private-use glyphs, or concatenated words. Implication: degraded/poor extraction warnings both alert the user in the UI banner and automatically lower report confidence."
+    },
+    {
+      "file": "draftdiff/nlp/preprocessor.py",
+      "line": 322,
+      "title": "6. Entity Masking, Profiles & Minimum Token Filter",
+      "description": "preprocess_document() adapts tokenization to the DocumentProfile (defined in draftdiff/nlp/profiles.py) while building exact character-offset Tokens and coherent TextUnits. Depending on IgnoreRules, it masks emails, phone numbers, URLs, dates, and numbers, plus section headers, quotes, references, or code comments/boilerplate—preventing unrelated resumes from matching on dates or contact templates. Gotcha: doc.cleaned_text retains unmasked tokens for inspection, while doc.units enforces the min_sentence_tokens (>= 8 in Essay mode) filter for semantic matching."
+    },
+    {
+      "file": "draftdiff/nlp/shingling.py",
+      "line": 153,
+      "title": "7. Winnowed Shingling, Local Alignment & Word Diffs",
+      "description": "align_shingled_spans() builds blake2b k-shingles (excluding optional user template hashes), selects Winnowing seeds, extends runs diagonally across tokens, bridges small gaps (_merge_adjacent_runs), and computes inline difflib word diff_ops. Crucially, it reports directional shingle containment and exact coverage in both directions (A->B and B->A) instead of hiding asymmetric partial copies inside a symmetric average. Gotcha: spans below 70% token ratio or shorter than min_span_tokens are pruned so noisy isolated phrase collisions never clutter highlights."
+    },
+    {
+      "file": "draftdiff/nlp/analyzer.py",
+      "line": 312,
+      "title": "8. Bipartite Semantic Alignment & Calibrated Bands",
+      "description": "align_semantic_units() replaces legacy whole-document mean-pooling with optimal 1-to-1 matching via scipy.optimize.linear_sum_assignment over unit embeddings above profile.semantic_threshold. Above it (lines 273-294), get_semantic_model() checks for a cached local Hugging Face snapshot with local_files_only=True first so offline/sandboxed runs avoid network stalls and httpx closed-client errors. Below in analyze_documents() (lines 582-735), calibrated weights map the 5 signals into a low/moderate/high band and confidence score while preserving deprecated legacy keys under the same TTL."
+    },
+    {
+      "file": "draftdiff/services/result_store.py",
+      "line": 89,
+      "title": "9. Fixed Monotonic TTL, Session Binding & 410 Tombstones",
+      "description": "ResultStore.save() keys each snapshot under secrets.token_urlsafe(32) with an expiry fixed via time.monotonic() + ttl_seconds. Unlike sliding caches, get_with_status() (line 123) never extends the TTL on reads and verifies session_id ownership (returning 'forbidden' on mismatch). Expired, FIFO-evicted, or deleted payloads have their dicts cleared (_scrub_entry) and their IDs moved into a bounded _tombstones LRU so subsequent fetches return HTTP 410 Gone instead of 404."
+    },
+    {
+      "file": "draftdiff/routes.py",
+      "line": 303,
+      "title": "10. CSRF-Protected Deletion & On-Demand PDF Streaming",
+      "description": "DELETE /api/report/<id> enforces double-submit CSRF validation via _verify_csrf() (comparing the draftdiff_csrf cookie against X-CSRF-Token using secrets.compare_digest) and is idempotent across repeated deletes. Below on line 319, export() builds and streams draftdiff_report.pdf directly from an in-memory BytesIO buffer via draftdiff/services/pdf_report.py—nothing is cached on disk, and expired or deleted reports immediately return 410."
+    },
+    {
+      "file": "eval/train_calibration.py",
+      "line": 97,
+      "title": "11. Group-Split Logistic Calibration & CI Gate",
+      "description": "train_and_save() loads the deterministic synthetic/public-domain eval/dataset.jsonl, splits strictly by source_group_id to eliminate source leakage, tunes the prose semantic threshold and L2 LogisticRegression signal weights on train_val via GroupKFold CV, and emits draftdiff/nlp/calibration.json plus eval/metrics.json. Gotcha: calibration guarantees apply only within this benchmark; tests/test_calibration_ci.py fails CI whenever dataset hashes drift without retraining or held-out ROC-AUC, F1, negative recall, or score gap regress below committed floors."
+    },
+    {
+      "file": "static/script.js",
+      "line": 545,
+      "title": "12. Unified Workbench Loop & Synchronized Preview",
+      "description": "handleCompare() submits FormData with AbortController cancellation support, drives multi-stage progress feedback, flips the dual panes into preview mode (setPaneMode), renders span highlights via js/highlighter.js, focuses Match 1 via selectMatch(0), and launches the live 1-second TTL countdown (startCountdown). Note in static/style.css that explicit [hidden] { display: none !important; } ensures preview/input panels and banners toggle cleanly without flexbox display rules leaking hidden controls, and two-step Delete Session Data locks exports on deletion."
+    },
+    {
+      "title": "Next Steps",
+      "description": "You now have the full DraftDiff request path mapped end to end. Try running the test & calibration CI gate (`python -m pytest -v`) and API contract suite (`tests/test_contract.py`), inspect live methodology/thresholds in `templates/limits.html` (`/limits`), or regenerate `calibration.json` with `python -m eval.train_calibration` after expanding `eval/dataset.jsonl`."
+    }
+  ]
+}
